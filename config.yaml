@@ -1,6 +1,7 @@
 model:
   name: ccnet
-  pretrained: true  # 首次训练从 OpenMMLab 下载 ImageNet 编码器权重
+  pretrained: true  # CAID 论文基线与 base03 使用 ImageNet 编码器权重
+  spectral_kernel_size: 7  # 仅 base05、base07 生效，原版用 7，RGB 对照可改为 3
 
 dataset:
   root: D:/04_Datasets/07_CAID/CAID
@@ -26,6 +27,7 @@ training:
   weight_decay: 0.0005
   min_lr: 0.0001
   power: 0.9
+  msbanet_grad_clip_norm: 1.0  # 只对 base03–base07 裁剪梯度，设为 null 可关闭
   output_dir: runs
 
 evaluation:

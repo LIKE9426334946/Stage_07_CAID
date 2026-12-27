@@ -1,6 +1,6 @@
 # Stage_07_CAID
 
-用 PyTorch 在 CAID 上做水体二分类和岸线定位。默认训练 CCNet，按验证集水体 mIoU 保存最佳权重，单独运行 `evaluate.py` 评估测试集。论文的九种基线和 Stage_06 的 U-Net 共用同一套数据、训练和评估代码。
+用 PyTorch 在 CAID 上做水体二分类和岸线定位。默认训练 CCNet，按验证集水体 mIoU 保存最佳权重，单独运行 `evaluate.py` 评估测试集。论文的九种基线与 Stage_04_MADOS 的 `base01` 至 `base07`、`example` 共用同一套数据、训练和评估代码。
 
 ## 开始训练
 
@@ -34,15 +34,41 @@ python train.py --model ccnet --dataset-root "D:/04_Datasets/07_CAID/CAID"
 | `encnet` | ResNet-50 v1c，输出步长 8 | `models/encnet.py` |
 | `psanet` | ResNet-50 v1c，输出步长 8 | `models/psanet.py` |
 | `ocrnet` | HRNet-W18 | `models/attention.py` |
-| `base01` | 额外的 U-Net 基线，随机初始化 | `models/base01.py` |
+| `base01` | 手写 U-Net，与 Stage_04 和 Stage_06 的基线结构一致 | `models/base01.py` |
+| `base02` | 手写 ResNet-18 + U-Net 解码器 | `models/base02.py` |
+| `base03` | torchvision ResNet-18 + MSBANet，支持 ImageNet 预训练 | `models/base03.py` |
+| `base04` | 手写 ResNet-18 + MSBANet，随机初始化 | `models/base04.py` |
+| `base05` | 在 base04 前增加两层通道滑动卷积 | `models/base05.py` |
+| `base06` | 将 base04 解码器的 MSTB 改用 GroupNorm | `models/base06.py` |
+| `base07` | 将 base05 解码器的 MSTB 改用 GroupNorm | `models/base07.py` |
+| `example` | 轻量编码器与解码器，用于快速检查训练流程 | `models/example.py` |
 
 ```powershell
 python train.py --model encnet --batch-size 2
 python train.py --model ccnet --no-pretrained
-python train.py --model base01
+python train.py --model base03 --no-pretrained
+python train.py --model base04
+python train.py --model base07 --batch-size 2
 ```
 
-论文基线首次训练时通过 PyTorch 下载 OpenMMLab 的 ImageNet 编码器权重。离线从头训练可用 `--no-pretrained`。评估直接从 checkpoint 重建网络。添加自定义网络时，沿用 `base01` 的 `in_channels, out_channels` 构造参数，在 `models/__init__.py` 的 `MODEL_REGISTRY` 中注册，返回形状为 `[B, 2, H, W]` 的原始 logits。
+论文基线通过 OpenMMLab 加载 ImageNet 编码器权重，`base03` 使用 torchvision 的 ResNet-18 权重。两者都可以用 `--no-pretrained` 关闭预训练。其余 Stage 模型均从随机初始化开始。评估直接从 checkpoint 重建网络。
+
+### MADOS 模型在 CAID 上的用法
+
+迁移自 [Stage_04_MADOS 的模型目录](https://github.com/LIKE9426334946/Stage_04_MADOS/tree/239d1103a154a78089456f130d4d0437f244dece/models)。沿用 CAID 的 3 通道 RGB 输入和 2 通道分类头。数据集负责 RGB 标准化，编码器不再重复处理。MADOS 的 11 波段、15 类整网权重与当前输入层和分类头的形状不同，训练时请使用 CAID 配置。
+
+`base03` 至 `base07` 共用 `models/msbanet.py` 中的多尺度注意力、动态多尺度卷积、差异引导融合和边界细化模块。可按下表对比通道滑动卷积和归一化方法。GroupNorm 只替换四个 MSTB 中的八处 BatchNorm，编码器保持不变。
+
+| 输入处理 | MSTB 使用 BatchNorm | MSTB 使用 GroupNorm |
+|---|---|---|
+| 直接输入标准化 RGB | `base04` | `base06` |
+| 先做通道滑动卷积 | `base05` | `base07` |
+
+`base05` 和 `base07` 默认保留 MADOS 的 7→3 滑动窗口。RGB 只有三个通道，第一层窗口最外侧的两个位置始终落在补零区，因此这两个权重从数据得到的梯度为零。把 `config.yaml` 中的 `model.spectral_kernel_size` 改成 `3` 即可做 3→3 对照实验。窗口沿通道轴移动，空间核均为 1×1。评估时会从权重文件恢复训练时使用的窗口大小。
+
+`base03` 至 `base07` 沿用本项目的 SGD 和 PolyLR。为减少大梯度引起的训练发散，默认把这五个模型的梯度总范数裁剪到 1.0，混合精度训练先还原梯度再裁剪。若要复现未裁剪的对照组，可以设置 `training.msbanet_grad_clip_norm: null`。其他模型不受此设置影响。
+
+添加自定义网络时，沿用 `base01` 的 `in_channels, out_channels` 构造参数，在 `models/__init__.py` 的 `MODEL_REGISTRY` 中注册，返回形状为 `[B, 2, H, W]` 的原始 logits。
 
 ## 训练设置
 

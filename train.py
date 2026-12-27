@@ -11,6 +11,7 @@ import yaml
 from tqdm import tqdm
 
 from models import MODEL_REGISTRY, build_model
+from models.msbanet import MSBANet
 from utils.caid import build_loader
 from utils.evaluation import evaluate
 from utils.experiment import read_config, select_device
@@ -37,6 +38,7 @@ def train(config):
         weight_decay=settings["weight_decay"],
     )
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
+    clip_norm = settings.get("msbanet_grad_clip_norm", 1.0) if isinstance(model, MSBANet) else None
     max_iters = settings["max_iters"]
     min_lr = settings["min_lr"]
 
@@ -74,6 +76,9 @@ def train(config):
             with torch.amp.autocast("cuda", enabled=amp):
                 loss = training_loss(model, images, masks)
             scaler.scale(loss).backward()
+            if clip_norm is not None:
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), clip_norm)
             scaler.step(optimizer)
             scaler.update()
             loss_sum += loss.detach()
