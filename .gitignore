@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.idea/
+.vscode/
+runs/
+outputs/
+data/
+CAID/
+*.pt
+*.pth
+*.onnx
