@@ -38,6 +38,7 @@ def train(config):
         weight_decay=settings["weight_decay"],
     )
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
+    boundary_weight = settings.get("boundary_loss_weight", 0.2)
     clip_norm = settings.get("msbanet_grad_clip_norm", 1.0) if isinstance(model, MSBANet) else None
     max_iters = settings["max_iters"]
     min_lr = settings["min_lr"]
@@ -74,7 +75,7 @@ def train(config):
             masks = masks.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", enabled=amp):
-                loss = training_loss(model, images, masks)
+                loss = training_loss(model, images, masks, boundary_weight=boundary_weight)
             scaler.scale(loss).backward()
             if clip_norm is not None:
                 scaler.unscale_(optimizer)

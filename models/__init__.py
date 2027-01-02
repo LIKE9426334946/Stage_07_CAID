@@ -1,3 +1,6 @@
+from functools import partial
+
+from ._01_BaseResNet import config as resnet_config
 from .attention import ANN, DANet, OCRNet
 from .base01 import BaseModel_01
 from .base02 import BaseModel_02
@@ -24,9 +27,24 @@ BENCHMARK_HEADS = {
     "pspnet": PSPNet,
 }
 
-# 自定义模型沿用前几个 Stage 的构造函数和单个 logits 张量接口。
+
+def _build_trial(trial, in_channels=3, out_channels=2, *, pretrained=False):
+    # 延迟导入，保留 python -m models._01_BaseResNet.model 的单独演示入口。
+    from ._01_BaseResNet import BaseModel
+
+    return BaseModel(trial, in_channels, out_channels, pretrained=pretrained)
+
+
+# TrialConfig_00 对应 trial00。注册时只绑定配置，不创建网络或下载权重。
+RESNET_TRIALS = {
+    "trial" + key.removeprefix("TrialConfig_"): partial(_build_trial, trial)
+    for key, trial in vars(resnet_config).items()
+    if key.startswith("TrialConfig_")
+}
+
 MODEL_REGISTRY = {
     **BENCHMARK_HEADS,
+    **RESNET_TRIALS,
     "example": ExampleModel,
     "base01": BaseModel_01,
     "base02": BaseModel_02,
@@ -46,7 +64,7 @@ def build_model(config):
     if name in BENCHMARK_HEADS:
         return Benchmark(cls, dataset["out_channels"], model["pretrained"], hrnet=name == "ocrnet")
     kwargs = {}
-    if name == "base03":
+    if name == "base03" or name in RESNET_TRIALS:
         kwargs["pretrained"] = model["pretrained"]
     if name in ("base05", "base07"):
         kwargs["spectral_kernel_size"] = model.get("spectral_kernel_size", 7)

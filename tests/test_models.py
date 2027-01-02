@@ -2,8 +2,11 @@ import unittest
 from pathlib import Path
 
 import torch
+from torch.nn import functional as F
 
 from models import MODEL_REGISTRY, build_model
+from models._01_BaseResNet import BaseModel, boundary_loss, config as trials
+from utils.caid import IGNORE_INDEX
 from utils.experiment import read_config
 from utils.losses import training_loss
 
@@ -28,6 +31,44 @@ class TestModels(unittest.TestCase):
                 self.assertEqual(prediction.shape, (1, 2, 64, 64))
                 self.assertTrue(prediction.isfinite().all())
                 del loss, model
+
+    def test_resnet_trials(self):
+        config = read_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        for index in range(5):
+            name = f"trial{index:02d}"
+            with self.subTest(model=name):
+                trial = getattr(trials, f"TrialConfig_{index:02d}")
+                config["model"].update(name=name, pretrained=False)
+                model = build_model(config)
+                self.assertIsInstance(model, BaseModel)
+                self.assertIsInstance(model.encoder, trial["Encoder"])
+                self.assertIsInstance(model.decoder1, trial["Decoder"])
+                self.assertIsInstance(model.skip1, trial["Skip"])
+                self.assertIsInstance(model.head, trial["Head"])
+
+    def test_shoreline_supervision(self):
+        config = read_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        config["model"].update(name="trial04", pretrained=False)
+        model = build_model(config).train()
+        images = torch.randn(1, 3, 65, 81)
+        masks = torch.zeros(1, 65, 81, dtype=torch.long)
+        masks[:, :, 32:64] = 1
+        masks[:, :, 64:] = IGNORE_INDEX
+
+        outputs = []
+        hook = model.head.register_forward_hook(lambda module, args, result: outputs.append(result))
+        loss = training_loss(model, images, masks, boundary_weight=0.35)
+        hook.remove()
+        (logits, edges), = outputs
+        expected = F.cross_entropy(logits, masks, ignore_index=IGNORE_INDEX) + 0.35 * boundary_loss(edges, masks)
+        torch.testing.assert_close(loss, expected)
+        edges.retain_grad()
+        loss.backward()
+        self.assertGreater(edges.grad[:, :, :, 31:33].abs().sum().item(), 0)
+        # 第 63 列的 3×3 窗口触及填充区，也应排除。
+        self.assertEqual(edges.grad[:, :, :, 63:].count_nonzero().item(), 0)
+        with torch.no_grad():
+            self.assertEqual(model.eval()(images).shape, (1, 2, 65, 81))
 
     def test_mados_variants(self):
         config = read_config(Path(__file__).resolve().parents[1] / "config.yaml")

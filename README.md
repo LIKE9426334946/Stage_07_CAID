@@ -1,6 +1,6 @@
 # Stage_07_CAID
 
-用 PyTorch 在 CAID 上做水体二分类和岸线定位。默认训练 CCNet，按验证集水体 mIoU 保存最佳权重，单独运行 `evaluate.py` 评估测试集。论文的九种基线与 Stage_04_MADOS 的 `base01` 至 `base07`、`example` 共用同一套数据、训练和评估代码。
+用 PyTorch 在 CAID 上做水体二分类和岸线定位。默认训练 CCNet，按验证集水体 mIoU 保存最佳权重，单独运行 `evaluate.py` 评估测试集。论文的九种基线、Stage_04_MADOS 的 `base01` 至 `base07`、`example` 和 ResNet34 + U-Net 的五组实验共用同一套数据、训练和评估代码。
 
 ## 开始训练
 
@@ -41,6 +41,7 @@ python train.py --model ccnet --dataset-root "D:/04_Datasets/07_CAID/CAID"
 | `base05` | 在 base04 前增加两层通道滑动卷积 | `models/base05.py` |
 | `base06` | 将 base04 解码器的 MSTB 改用 GroupNorm | `models/base06.py` |
 | `base07` | 将 base05 解码器的 MSTB 改用 GroupNorm | `models/base07.py` |
+| `trial00` 至 `trial04` | ResNet34 + U-Net，支持 ImageNet 预训练和岸线辅助监督 | [models/_01_BaseResNet](models/_01_BaseResNet/) |
 | `example` | 轻量编码器与解码器，用于快速检查训练流程 | `models/example.py` |
 
 ```powershell
@@ -51,7 +52,29 @@ python train.py --model base04
 python train.py --model base07 --batch-size 2
 ```
 
-论文基线通过 OpenMMLab 加载 ImageNet 编码器权重，`base03` 使用 torchvision 的 ResNet-18 权重。两者都可以用 `--no-pretrained` 关闭预训练。其余 Stage 模型均从随机初始化开始。评估直接从 checkpoint 重建网络。
+论文基线通过 OpenMMLab 加载 ImageNet 编码器权重，`base03` 使用 torchvision 的 ResNet-18 权重。`trial00` 至 `trial04` 使用 torchvision 的 ResNet-34 权重。可用 `--no-pretrained` 关闭预训练。其余 Stage 模型均从随机初始化开始。评估直接从 checkpoint 重建网络。
+
+### ResNet34 + U-Net 实验
+
+训练时传 `--model trialXX`，也可以把同名的值写到 `config.yaml` 的 `model.name`。例如，`trial00` 是 ResNet34 基线，原来的 `base01` 仍是手写 U-Net。
+
+| 训练参数 | 配置 | 相对基线的改动 |
+|---|---|---|
+| `trial00` | `TrialConfig_00` | 双卷积解码、直接拼接、像素分类 |
+| `trial01` | `TrialConfig_01` | 方向卷积解码器 |
+| `trial02` | `TrialConfig_02` | 跳跃连接增强浅层细节 |
+| `trial03` | `TrialConfig_03` | 增加岸线辅助监督 |
+| `trial04` | `TrialConfig_04` | 同时应用以上三项改动 |
+
+```powershell
+python train.py --model trial00
+python train.py --model trial04 --batch-size 2
+python evaluate.py --checkpoint "runs/trial04_时间/best.pt" --split test
+```
+
+`trial03` 和 `trial04` 在训练时将分割交叉熵与岸线损失加权相加。`training.boundary_loss_weight` 默认是 0.2。岸线标签从二分类掩码生成，排除触及填充区的 3×3 窗口。验证和测试只使用分割输出，沿用原来的 mIoU 和 SCR 计算方式。
+
+如需直接调用 Python 类、增加实验或导出 ONNX，参见[模块用法](models/_01_BaseResNet/README.md)。
 
 ### MADOS 模型在 CAID 上的用法
 

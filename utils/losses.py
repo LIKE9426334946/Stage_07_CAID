@@ -1,14 +1,20 @@
 import torch
 from torch.nn import functional as F
 
+from models._01_BaseResNet import BaseModel, boundary_loss
 from models.common import Benchmark, resize
 
 from .caid import IGNORE_INDEX
 
 
-def training_loss(model, images, masks):
+def training_loss(model, images, masks, *, boundary_weight=0.2):
     if not isinstance(model, Benchmark):
-        return F.cross_entropy(model(images), masks, ignore_index=IGNORE_INDEX)
+        output = model(images)
+        if isinstance(model, BaseModel) and isinstance(output, tuple):
+            logits, edges = output
+            segmentation = F.cross_entropy(logits, masks, ignore_index=IGNORE_INDEX)
+            return segmentation + boundary_weight * boundary_loss(edges, masks, ignore_index=IGNORE_INDEX)
+        return F.cross_entropy(output, masks, ignore_index=IGNORE_INDEX)
 
     outputs = model(images, return_aux=True)
     loss = 0.0
